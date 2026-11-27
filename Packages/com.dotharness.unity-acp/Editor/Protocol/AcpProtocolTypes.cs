@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -6,9 +7,6 @@ namespace DotCraft.Editor.Protocol
 {
     #region ACP Initialize
 
-    /// <summary>
-    /// Parameters for the initialize method.
-    /// </summary>
     public sealed class InitializeParams
     {
         [JsonProperty("protocolVersion")]
@@ -26,22 +24,20 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("name")]
         public string Name { get; set; } = "";
 
-        [JsonProperty("title")]
+        [JsonProperty("title", NullValueHandling = NullValueHandling.Ignore)]
         public string Title { get; set; }
 
         [JsonProperty("version")]
-        public string Version { get; set; }
+        public string Version { get; set; } = "";
     }
 
     public sealed class ClientCapabilities
     {
-        [JsonProperty("fs")]
-        [JsonConverter(typeof(BoolOrObjectConverter<FsCapabilities>))]
+        [JsonProperty("fs", NullValueHandling = NullValueHandling.Ignore)]
         public FsCapabilities Fs { get; set; }
 
         [JsonProperty("terminal")]
-        [JsonConverter(typeof(BoolOrObjectConverter<TerminalCapabilities>))]
-        public TerminalCapabilities Terminal { get; set; }
+        public bool Terminal { get; set; }
     }
 
     public sealed class FsCapabilities
@@ -53,49 +49,6 @@ namespace DotCraft.Editor.Protocol
         public bool WriteTextFile { get; set; }
 
         public static FsCapabilities All => new() { ReadTextFile = true, WriteTextFile = true };
-    }
-
-    public sealed class TerminalCapabilities
-    {
-        [JsonProperty("create")]
-        public bool Create { get; set; }
-
-        public static TerminalCapabilities All => new() { Create = true };
-    }
-
-    /// <summary>
-    /// Handles ACP capability fields that may be either a boolean shorthand or an object.
-    /// </summary>
-    public sealed class BoolOrObjectConverter<T> : JsonConverter<T> where T : class
-    {
-        public override T ReadJson(
-            JsonReader reader,
-            System.Type objectType,
-            T existingValue,
-            bool hasExistingValue,
-            JsonSerializer serializer)
-        {
-            if (reader.TokenType == JsonToken.Boolean)
-            {
-                if (reader.Value is bool enabled && !enabled)
-                    return null;
-
-                var allProp = objectType.GetProperty("All",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
-                return allProp?.GetValue(null) as T
-                       ?? System.Activator.CreateInstance<T>();
-            }
-
-            if (reader.TokenType == JsonToken.Null || reader.TokenType == JsonToken.Undefined)
-                return null;
-
-            return JToken.Load(reader).ToObject<T>(serializer);
-        }
-
-        public override void WriteJson(JsonWriter writer, T value, JsonSerializer serializer)
-        {
-            serializer.Serialize(writer, value);
-        }
     }
 
     public sealed class InitializeResult
@@ -137,8 +90,6 @@ namespace DotCraft.Editor.Protocol
 
     public sealed class AuthenticateResult
     {
-        [JsonProperty("success")]
-        public bool Success { get; set; }
     }
 
     public sealed class AgentCapabilities
@@ -146,33 +97,27 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("loadSession")]
         public bool LoadSession { get; set; }
 
-        [JsonProperty("listSessions")]
-        public bool ListSessions { get; set; }
+        [JsonProperty("sessionCapabilities", NullValueHandling = NullValueHandling.Ignore)]
+        public SessionCapabilities SessionCapabilities { get; set; }
 
-        [JsonProperty("promptCapabilities")]
+        [JsonProperty("promptCapabilities", NullValueHandling = NullValueHandling.Ignore)]
         public PromptCapabilities PromptCapabilities { get; set; }
 
         [JsonProperty("_meta", NullValueHandling = NullValueHandling.Ignore)]
-        public AgentCapabilitiesMeta Meta { get; set; }
+        public Dictionary<string, JToken> Meta { get; set; }
     }
 
-    public sealed class AgentCapabilitiesMeta
+    public sealed class SessionCapabilities
     {
-        [JsonProperty("dotcraft", NullValueHandling = NullValueHandling.Ignore)]
-        public DotCraftAgentCapabilities DotCraft { get; set; }
-    }
+        [JsonProperty("list", NullValueHandling = NullValueHandling.Ignore)]
+        public JObject List { get; set; }
 
-    public sealed class DotCraftAgentCapabilities
-    {
-        [JsonProperty("sessionDelete")]
-        public bool SessionDelete { get; set; }
+        [JsonProperty("delete", NullValueHandling = NullValueHandling.Ignore)]
+        public JObject Delete { get; set; }
     }
 
     public sealed class PromptCapabilities
     {
-        [JsonProperty("text")]
-        public bool Text { get; set; } = true;
-
         [JsonProperty("image")]
         public bool Image { get; set; }
 
@@ -188,18 +133,17 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("name")]
         public string Name { get; set; } = "";
 
-        [JsonProperty("title")]
+        [JsonProperty("title", NullValueHandling = NullValueHandling.Ignore)]
         public string Title { get; set; }
 
-        [JsonProperty("version")]
+        [JsonProperty("version", NullValueHandling = NullValueHandling.Ignore)]
         public string Version { get; set; }
     }
 
     #endregion
 
-    #region ACP Session/New
+    #region ACP Session/New & Session/Load
 
-    /// <summary>ACP spec: env entry for MCP server (array of name/value).</summary>
     public sealed class AcpEnvVariable
     {
         [JsonProperty("name")]
@@ -209,7 +153,6 @@ namespace DotCraft.Editor.Protocol
         public string Value { get; set; } = "";
     }
 
-    /// <summary>ACP spec: HTTP header for MCP server (array of name/value).</summary>
     public sealed class AcpHttpHeader
     {
         [JsonProperty("name")]
@@ -222,10 +165,10 @@ namespace DotCraft.Editor.Protocol
     public sealed class SessionNewParams
     {
         [JsonProperty("cwd")]
-        public string Cwd { get; set; }
+        public string Cwd { get; set; } = "";
 
-        [JsonProperty("mcpServers")]
-        public List<AcpMcpServer> McpServers { get; set; }
+        [JsonProperty("mcpServers", NullValueHandling = NullValueHandling.Include)]
+        public List<AcpMcpServer> McpServers { get; set; } = new();
     }
 
     public sealed class AcpMcpServer
@@ -261,41 +204,34 @@ namespace DotCraft.Editor.Protocol
         public List<ConfigOption> ConfigOptions { get; set; }
     }
 
-    #endregion
-
-    #region ACP Session/Load
-
     public sealed class SessionLoadParams
     {
         [JsonProperty("sessionId")]
         public string SessionId { get; set; } = "";
 
         [JsonProperty("cwd")]
-        public string Cwd { get; set; }
+        public string Cwd { get; set; } = "";
 
-        [JsonProperty("mcpServers")]
-        public List<AcpMcpServer> McpServers { get; set; }
+        [JsonProperty("mcpServers", NullValueHandling = NullValueHandling.Include)]
+        public List<AcpMcpServer> McpServers { get; set; } = new();
     }
 
     public sealed class SessionLoadResult
     {
-        [JsonProperty("sessionId")]
-        public string SessionId { get; set; } = "";
-
         [JsonProperty("configOptions", NullValueHandling = NullValueHandling.Ignore)]
         public List<ConfigOption> ConfigOptions { get; set; }
     }
 
     #endregion
 
-    #region ACP Session/List
+    #region ACP Session/List & Session/Delete
 
     public sealed class SessionListParams
     {
-        [JsonProperty("cwd")]
+        [JsonProperty("cwd", NullValueHandling = NullValueHandling.Ignore)]
         public string Cwd { get; set; }
 
-        [JsonProperty("cursor")]
+        [JsonProperty("cursor", NullValueHandling = NullValueHandling.Ignore)]
         public string Cursor { get; set; }
     }
 
@@ -313,19 +249,15 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("sessionId")]
         public string SessionId { get; set; } = "";
 
-        [JsonProperty("title")]
+        [JsonProperty("title", NullValueHandling = NullValueHandling.Ignore)]
         public string Title { get; set; }
 
-        [JsonProperty("updatedAt")]
+        [JsonProperty("updatedAt", NullValueHandling = NullValueHandling.Ignore)]
         public string UpdatedAt { get; set; }
 
         [JsonProperty("cwd")]
-        public string Cwd { get; set; }
+        public string Cwd { get; set; } = "";
     }
-
-    #endregion
-
-    #region DotCraft Session Delete
 
     public sealed class SessionDeleteParams
     {
@@ -348,9 +280,6 @@ namespace DotCraft.Editor.Protocol
 
         [JsonProperty("prompt")]
         public List<AcpContentBlock> Prompt { get; set; } = new();
-
-        [JsonProperty("command", NullValueHandling = NullValueHandling.Ignore)]
-        public string Command { get; set; }
     }
 
     public sealed class AcpContentBlock
@@ -376,7 +305,7 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("uri")]
         public string Uri { get; set; } = "";
 
-        [JsonProperty("mimeType")]
+        [JsonProperty("mimeType", NullValueHandling = NullValueHandling.Ignore)]
         public string MimeType { get; set; }
 
         [JsonProperty("text", NullValueHandling = NullValueHandling.Ignore)]
@@ -408,7 +337,7 @@ namespace DotCraft.Editor.Protocol
         public string SessionUpdate { get; set; } = "";
 
         [JsonProperty("content", NullValueHandling = NullValueHandling.Ignore)]
-        public object Content { get; set; }
+        public JToken Content { get; set; }
 
         [JsonProperty("toolCallId", NullValueHandling = NullValueHandling.Ignore)]
         public string ToolCallId { get; set; }
@@ -422,23 +351,29 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("status", NullValueHandling = NullValueHandling.Ignore)]
         public string Status { get; set; }
 
-        [JsonProperty("fileLocations", NullValueHandling = NullValueHandling.Ignore)]
-        public List<AcpFileLocation> FileLocations { get; set; }
+        [JsonProperty("locations", NullValueHandling = NullValueHandling.Ignore)]
+        public List<AcpToolCallLocation> Locations { get; set; }
 
         [JsonProperty("entries", NullValueHandling = NullValueHandling.Ignore)]
         public List<AcpPlanEntry> Entries { get; set; }
 
-        [JsonProperty("commands", NullValueHandling = NullValueHandling.Ignore)]
-        public List<AcpSlashCommand> Commands { get; set; }
+        [JsonProperty("availableCommands", NullValueHandling = NullValueHandling.Ignore)]
+        public List<AcpSlashCommand> AvailableCommands { get; set; }
 
         [JsonProperty("configOptions", NullValueHandling = NullValueHandling.Ignore)]
         public List<ConfigOption> ConfigOptions { get; set; }
+
+        [JsonProperty("currentModeId", NullValueHandling = NullValueHandling.Ignore)]
+        public string CurrentModeId { get; set; }
     }
 
-    public sealed class AcpFileLocation
+    public sealed class AcpToolCallLocation
     {
-        [JsonProperty("uri")]
-        public string Uri { get; set; } = "";
+        [JsonProperty("path")]
+        public string Path { get; set; } = "";
+
+        [JsonProperty("line", NullValueHandling = NullValueHandling.Ignore)]
+        public uint? Line { get; set; }
     }
 
     public sealed class AcpPlanEntry
@@ -455,7 +390,7 @@ namespace DotCraft.Editor.Protocol
 
     #endregion
 
-    #region ACP Session/SetConfigOption
+    #region ACP Session/SetConfigOption & Session/Cancel
 
     public sealed class SessionSetConfigOptionParams
     {
@@ -474,10 +409,6 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("configOptions")]
         public List<ConfigOption> ConfigOptions { get; set; } = new();
     }
-
-    #endregion
-
-    #region ACP Session/Cancel (Notification)
 
     public sealed class SessionCancelParams
     {
@@ -545,18 +476,21 @@ namespace DotCraft.Editor.Protocol
 
     #endregion
 
-    #region ACP fs/readTextFile (Agent → Client)
+    #region ACP fs/* (Agent → Client)
 
     public sealed class FsReadTextFileParams
     {
+        [JsonProperty("sessionId")]
+        public string SessionId { get; set; } = "";
+
         [JsonProperty("path")]
         public string Path { get; set; } = "";
 
-        [JsonProperty("offset", NullValueHandling = NullValueHandling.Ignore)]
-        public int? Offset { get; set; }
+        [JsonProperty("line", NullValueHandling = NullValueHandling.Ignore)]
+        public uint? Line { get; set; }
 
         [JsonProperty("limit", NullValueHandling = NullValueHandling.Ignore)]
-        public int? Limit { get; set; }
+        public uint? Limit { get; set; }
     }
 
     public sealed class FsReadTextFileResult
@@ -565,23 +499,16 @@ namespace DotCraft.Editor.Protocol
         public string Content { get; set; } = "";
     }
 
-    #endregion
-
-    #region ACP fs/writeTextFile (Agent → Client)
-
     public sealed class FsWriteTextFileParams
     {
+        [JsonProperty("sessionId")]
+        public string SessionId { get; set; } = "";
+
         [JsonProperty("path")]
         public string Path { get; set; } = "";
 
         [JsonProperty("content")]
         public string Content { get; set; } = "";
-    }
-
-    public sealed class FsWriteTextFileResult
-    {
-        [JsonProperty("success")]
-        public bool Success { get; set; }
     }
 
     #endregion
@@ -590,14 +517,23 @@ namespace DotCraft.Editor.Protocol
 
     public sealed class TerminalCreateParams
     {
+        [JsonProperty("sessionId")]
+        public string SessionId { get; set; } = "";
+
         [JsonProperty("command")]
         public string Command { get; set; } = "";
+
+        [JsonProperty("args", NullValueHandling = NullValueHandling.Ignore)]
+        public List<string> Args { get; set; }
+
+        [JsonProperty("env", NullValueHandling = NullValueHandling.Ignore)]
+        public List<AcpEnvVariable> Env { get; set; }
 
         [JsonProperty("cwd", NullValueHandling = NullValueHandling.Ignore)]
         public string Cwd { get; set; }
 
-        [JsonProperty("env", NullValueHandling = NullValueHandling.Ignore)]
-        public Dictionary<string, string> Env { get; set; }
+        [JsonProperty("outputByteLimit", NullValueHandling = NullValueHandling.Ignore)]
+        public ulong? OutputByteLimit { get; set; }
     }
 
     public sealed class TerminalCreateResult
@@ -606,61 +542,93 @@ namespace DotCraft.Editor.Protocol
         public string TerminalId { get; set; } = "";
     }
 
-    public sealed class TerminalGetOutputParams
+    public sealed class TerminalOutputParams
     {
+        [JsonProperty("sessionId")]
+        public string SessionId { get; set; } = "";
+
         [JsonProperty("terminalId")]
         public string TerminalId { get; set; } = "";
     }
 
-    public sealed class TerminalGetOutputResult
+    public sealed class TerminalExitStatus
+    {
+        [JsonProperty("exitCode", NullValueHandling = NullValueHandling.Ignore)]
+        public uint? ExitCode { get; set; }
+
+        [JsonProperty("signal", NullValueHandling = NullValueHandling.Ignore)]
+        public string Signal { get; set; }
+    }
+
+    public sealed class TerminalOutputResult
     {
         [JsonProperty("output")]
         public string Output { get; set; } = "";
 
-        [JsonProperty("exitCode", NullValueHandling = NullValueHandling.Ignore)]
-        public int? ExitCode { get; set; }
+        [JsonProperty("truncated")]
+        public bool Truncated { get; set; }
+
+        [JsonProperty("exitStatus", NullValueHandling = NullValueHandling.Ignore)]
+        public TerminalExitStatus ExitStatus { get; set; }
     }
 
     public sealed class TerminalWaitForExitParams
     {
+        [JsonProperty("sessionId")]
+        public string SessionId { get; set; } = "";
+
         [JsonProperty("terminalId")]
         public string TerminalId { get; set; } = "";
+    }
 
-        [JsonProperty("timeout", NullValueHandling = NullValueHandling.Ignore)]
-        public int? Timeout { get; set; }
+    public sealed class TerminalWaitForExitResult
+    {
+        [JsonProperty("exitCode", NullValueHandling = NullValueHandling.Ignore)]
+        public uint? ExitCode { get; set; }
+
+        [JsonProperty("signal", NullValueHandling = NullValueHandling.Ignore)]
+        public string Signal { get; set; }
     }
 
     public sealed class TerminalKillParams
     {
+        [JsonProperty("sessionId")]
+        public string SessionId { get; set; } = "";
+
         [JsonProperty("terminalId")]
         public string TerminalId { get; set; } = "";
     }
 
     public sealed class TerminalReleaseParams
     {
+        [JsonProperty("sessionId")]
+        public string SessionId { get; set; } = "";
+
         [JsonProperty("terminalId")]
         public string TerminalId { get; set; } = "";
     }
 
     #endregion
 
-    #region ACP Slash Commands
+    #region ACP Slash Commands & Config Options
 
     public sealed class AcpSlashCommand
     {
         [JsonProperty("name")]
         public string Name { get; set; } = "";
 
-        [JsonProperty("description", NullValueHandling = NullValueHandling.Ignore)]
-        public string Description { get; set; }
+        [JsonProperty("description")]
+        public string Description { get; set; } = "";
 
-        [JsonProperty("inputHint", NullValueHandling = NullValueHandling.Ignore)]
-        public string InputHint { get; set; }
+        [JsonProperty("input", NullValueHandling = NullValueHandling.Ignore)]
+        public AcpCommandInput Input { get; set; }
     }
 
-    #endregion
-
-    #region ACP Config Options
+    public sealed class AcpCommandInput
+    {
+        [JsonProperty("hint")]
+        public string Hint { get; set; } = "";
+    }
 
     public sealed class ConfigOption
     {
@@ -683,6 +651,7 @@ namespace DotCraft.Editor.Protocol
         public string CurrentValue { get; set; } = "";
 
         [JsonProperty("options")]
+        [JsonConverter(typeof(ConfigOptionValuesConverter))]
         public List<ConfigOptionValue> Options { get; set; } = new();
     }
 
@@ -698,6 +667,54 @@ namespace DotCraft.Editor.Protocol
         public string Description { get; set; }
     }
 
+    /// <summary>
+    /// Reads both flat ACP <c>SessionConfigSelectOption[]</c> and grouped <c>SessionConfigSelectGroup[]</c>.
+    /// </summary>
+    public sealed class ConfigOptionValuesConverter : JsonConverter<List<ConfigOptionValue>>
+    {
+        public override List<ConfigOptionValue> ReadJson(
+            JsonReader reader,
+            Type objectType,
+            List<ConfigOptionValue> existingValue,
+            bool hasExistingValue,
+            JsonSerializer serializer)
+        {
+            var result = new List<ConfigOptionValue>();
+            if (reader.TokenType != JsonToken.StartArray)
+                return result;
+
+            var array = JArray.Load(reader);
+            foreach (var item in array)
+            {
+                if (item is not JObject obj)
+                    continue;
+
+                if (obj["options"] is JArray groupOptions)
+                {
+                    foreach (var nested in groupOptions)
+                    {
+                        var option = nested.ToObject<ConfigOptionValue>(serializer);
+                        if (option != null)
+                            result.Add(option);
+                    }
+                }
+                else
+                {
+                    var option = obj.ToObject<ConfigOptionValue>(serializer);
+                    if (option != null)
+                        result.Add(option);
+                }
+            }
+
+            return result;
+        }
+
+        public override void WriteJson(JsonWriter writer, List<ConfigOptionValue> value, JsonSerializer serializer)
+        {
+            serializer.Serialize(writer, value ?? new List<ConfigOptionValue>());
+        }
+    }
+
     #endregion
 
     #region ACP Constants
@@ -710,7 +727,7 @@ namespace DotCraft.Editor.Protocol
         public const string SessionNew = "session/new";
         public const string SessionLoad = "session/load";
         public const string SessionList = "session/list";
-        public const string DotCraftSessionDelete = "_dotcraft/session_delete";
+        public const string SessionDelete = "session/delete";
         public const string SessionPrompt = "session/prompt";
         public const string SessionCancel = "session/cancel";
         public const string SessionSetConfigOption = "session/set_config_option";
@@ -718,11 +735,11 @@ namespace DotCraft.Editor.Protocol
         // Agent → Client
         public const string SessionUpdate = "session/update";
         public const string RequestPermission = "session/request_permission";
-        public const string FsReadTextFile = "fs/readTextFile";
-        public const string FsWriteTextFile = "fs/writeTextFile";
+        public const string FsReadTextFile = "fs/read_text_file";
+        public const string FsWriteTextFile = "fs/write_text_file";
         public const string TerminalCreate = "terminal/create";
-        public const string TerminalGetOutput = "terminal/getOutput";
-        public const string TerminalWaitForExit = "terminal/waitForExit";
+        public const string TerminalOutput = "terminal/output";
+        public const string TerminalWaitForExit = "terminal/wait_for_exit";
         public const string TerminalKill = "terminal/kill";
         public const string TerminalRelease = "terminal/release";
     }
@@ -737,7 +754,7 @@ namespace DotCraft.Editor.Protocol
         public const string Execute = "execute";
         public const string Think = "think";
         public const string Fetch = "fetch";
-        public const string Unity = "unity";
+        public const string SwitchMode = "switch_mode";
         public const string Other = "other";
     }
 
@@ -761,13 +778,15 @@ namespace DotCraft.Editor.Protocol
         public const string AllowOnce = "allow_once";
         public const string AllowAlways = "allow_always";
         public const string RejectOnce = "reject_once";
+        public const string RejectAlways = "reject_always";
     }
 
     public static class AcpStopReason
     {
         public const string EndTurn = "end_turn";
-        public const string ToolUse = "tool_use";
         public const string MaxTokens = "max_tokens";
+        public const string MaxTurnRequests = "max_turn_requests";
+        public const string Refusal = "refusal";
         public const string Cancelled = "cancelled";
     }
 
@@ -780,7 +799,6 @@ namespace DotCraft.Editor.Protocol
         public const string ToolCallUpdate = "tool_call_update";
         public const string Plan = "plan";
         public const string ConfigOptionsUpdate = "config_option_update";
-        public const string LegacyConfigOptionsUpdate = "config_options_update";
         public const string AvailableCommandsUpdate = "available_commands_update";
         public const string CurrentModeUpdate = "current_mode_update";
     }

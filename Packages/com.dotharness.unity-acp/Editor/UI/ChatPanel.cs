@@ -210,7 +210,6 @@ namespace DotCraft.Editor.UI
                     break;
 
                 case AcpUpdateKind.ConfigOptionsUpdate:
-                case AcpUpdateKind.LegacyConfigOptionsUpdate:
                     // Handle config options update if needed
                     break;
 
@@ -343,17 +342,13 @@ namespace DotCraft.Editor.UI
 
             if (update.Content != null)
             {
-                try
-                {
-                    var contentJson = DotCraftJson.SerializeIndented(update.Content);
-                    toolCall.SetOutput(contentJson);
-                }
-                catch { }
+                var formatted = FormatToolCallContent(update.Content);
+                if (!string.IsNullOrEmpty(formatted))
+                    toolCall.SetOutput(formatted);
             }
 
-            // Set file locations if provided
-            if (update.FileLocations != null && update.FileLocations.Count > 0)
-                toolCall.SetFileLocations(update.FileLocations);
+            if (update.Locations != null && update.Locations.Count > 0)
+                toolCall.SetLocations(update.Locations);
 
             // Register in the per-id map so concurrent tool calls can each be updated correctly.
             if (!string.IsNullOrEmpty(update.ToolCallId))
@@ -408,16 +403,13 @@ namespace DotCraft.Editor.UI
 
             if (update.Content != null)
             {
-                try
-                {
-                    var contentJson = DotCraftJson.SerializeIndented(update.Content);
-                    target.AppendOutput(contentJson);
-                }
-                catch { }
+                var formatted = FormatToolCallContent(update.Content);
+                if (!string.IsNullOrEmpty(formatted))
+                    target.AppendOutput(formatted);
             }
 
-            if (update.FileLocations != null && update.FileLocations.Count > 0)
-                target.SetFileLocations(update.FileLocations);
+            if (update.Locations != null && update.Locations.Count > 0)
+                target.SetLocations(update.Locations);
         }
 
         private void HandlePlan(AcpSessionUpdate update)
@@ -435,27 +427,63 @@ namespace DotCraft.Editor.UI
             _currentPlan.SetEntries(update.Entries);
         }
 
-        private string GetContentText(object content)
+        private string GetContentText(JToken content)
         {
             if (content == null) return "";
 
-            if (content is JToken json)
+            if (content.Type == JTokenType.Object)
             {
-                if (json.Type == JTokenType.Object)
+                var textProp = content["text"];
+                if (textProp != null)
+                    return textProp.ToObject<string>() ?? "";
+            }
+
+            return content.Type == JTokenType.String
+                ? content.ToObject<string>() ?? ""
+                : content.ToString(Formatting.None);
+        }
+
+        private static string FormatToolCallContent(JToken content)
+        {
+            if (content == null) return "";
+
+            if (content is JArray array)
+            {
+                var parts = new List<string>();
+                foreach (var item in array)
                 {
-                    var textProp = json["text"];
-                    if (textProp != null)
+                    if (item is not JObject obj)
                     {
-                        return textProp.ToObject<string>() ?? "";
+                        parts.Add(item.ToString(Formatting.Indented));
+                        continue;
+                    }
+
+                    var type = obj["type"]?.ToObject<string>();
+                    if (type == "content" && obj["content"] is JObject inner)
+                    {
+                        var text = inner["text"]?.ToObject<string>();
+                        parts.Add(!string.IsNullOrEmpty(text) ? text : inner.ToString(Formatting.Indented));
+                    }
+                    else if (type == "diff")
+                    {
+                        var path = obj["path"]?.ToObject<string>() ?? "";
+                        parts.Add($"[diff] {path}");
+                    }
+                    else if (type == "terminal")
+                    {
+                        var termId = obj["terminalId"]?.ToObject<string>() ?? "";
+                        parts.Add($"[terminal: {termId}]");
+                    }
+                    else
+                    {
+                        parts.Add(obj.ToString(Formatting.Indented));
                     }
                 }
 
-                return json.Type == JTokenType.String
-                    ? json.ToObject<string>() ?? ""
-                    : json.ToString(Formatting.None);
+                return string.Join("\n", parts);
             }
 
-            return content.ToString();
+            return content.ToString(Formatting.Indented);
         }
 
         /// <summary>
@@ -1366,9 +1394,9 @@ namespace DotCraft.Editor.UI
                 AcpToolKind.Search => new Color(0.0f, 0.737f, 0.831f),      // #00BCD4 Cyan
                 AcpToolKind.Execute => new Color(0.298f, 0.686f, 0.314f),   // #4CAF50 Green
                 AcpToolKind.Think => new Color(0.620f, 0.620f, 0.620f),     // #9E9E9E Gray
-                AcpToolKind.Fetch => new Color(0.247f, 0.318f, 0.710f),     // #3F51B5 Indigo
-                AcpToolKind.Unity => new Color(0.855f, 0.271f, 0.098f),     // #DA4519 Unity Orange
-                _ => new Color(0.4f, 0.4f, 0.4f)                            // #666666 Default
+                AcpToolKind.Fetch => new Color(0.247f, 0.318f, 0.710f),      // #3F51B5 Indigo
+                AcpToolKind.SwitchMode => new Color(0.557f, 0.141f, 0.667f), // #8E24AA Purple
+                _ => new Color(0.4f, 0.4f, 0.4f)                             // #666666 Default
             };
 
             var kindClass = $"kind-{kind ?? "other"}";
@@ -1379,16 +1407,16 @@ namespace DotCraft.Editor.UI
             // Falls back to a Unicode symbol when the icon texture is not found.
             var iconName = kind switch
             {
-                AcpToolKind.Read    => "d_TextAsset Icon",
-                AcpToolKind.Edit    => "d_editicon.sml",
-                AcpToolKind.Delete  => "d_TreeEditor.Trash",
-                AcpToolKind.Move    => "d_MoveTool",
-                AcpToolKind.Search  => "d_ViewToolZoom",
-                AcpToolKind.Execute => "d_PlayButton",
-                AcpToolKind.Think   => "d_UnityEditor.ConsoleWindow",
-                AcpToolKind.Fetch   => "d_CloudConnect",
-                AcpToolKind.Unity   => "d_UnityLogo",
-                _                   => null
+                AcpToolKind.Read       => "d_TextAsset Icon",
+                AcpToolKind.Edit       => "d_editicon.sml",
+                AcpToolKind.Delete     => "d_TreeEditor.Trash",
+                AcpToolKind.Move       => "d_MoveTool",
+                AcpToolKind.Search     => "d_ViewToolZoom",
+                AcpToolKind.Execute    => "d_PlayButton",
+                AcpToolKind.Think      => "d_UnityEditor.ConsoleWindow",
+                AcpToolKind.Fetch      => "d_CloudConnect",
+                AcpToolKind.SwitchMode => "d_Refresh",
+                _                      => null
             };
 
             var iconTexture = !string.IsNullOrEmpty(iconName)
@@ -1413,16 +1441,16 @@ namespace DotCraft.Editor.UI
                 _iconElement.style.backgroundImage = StyleKeyword.None;
                 _iconLabel.text = kind switch
                 {
-                    AcpToolKind.Read    => "≡",   // ≡  horizontal lines (document)
-                    AcpToolKind.Edit    => "✎",   // ✎  pencil
-                    AcpToolKind.Delete  => "✕",   // ✕  cross
-                    AcpToolKind.Move    => "⇄",   // ⇄  left-right arrows
-                    AcpToolKind.Search  => "⌕",   // ⌕  magnifier
-                    AcpToolKind.Execute => "▶",   // ▶  play
-                    AcpToolKind.Think   => "⚡",   // ⚡  lightning
-                    AcpToolKind.Fetch   => "↓",   // ↓  down arrow
-                    AcpToolKind.Unity   => "▲",   // ▲  Unity triangle
-                    _                   => "●"    // ●  circle
+                    AcpToolKind.Read       => "≡",   // ≡  horizontal lines (document)
+                    AcpToolKind.Edit       => "✎",   // ✎  pencil
+                    AcpToolKind.Delete     => "✕",   // ✕  cross
+                    AcpToolKind.Move       => "⇄",   // ⇄  left-right arrows
+                    AcpToolKind.Search     => "⌕",   // ⌕  magnifier
+                    AcpToolKind.Execute    => "▶",   // ▶  play
+                    AcpToolKind.Think      => "⚡",   // ⚡  lightning
+                    AcpToolKind.Fetch      => "↓",   // ↓  down arrow
+                    AcpToolKind.SwitchMode => "↻",   // ↻  mode switch
+                    _                      => "●"    // ●  circle
                 };
             }
         }
@@ -1507,7 +1535,7 @@ namespace DotCraft.Editor.UI
         /// <summary>
         /// Renders clickable file location links that open files in Unity Editor.
         /// </summary>
-        public void SetFileLocations(List<AcpFileLocation> locations)
+        public void SetLocations(List<AcpToolCallLocation> locations)
         {
             if (locations == null || locations.Count == 0)
             {
@@ -1520,18 +1548,29 @@ namespace DotCraft.Editor.UI
 
             foreach (var loc in locations)
             {
-                var link = UIHelper.CreateLabel(loc.Uri, "tool-call-file-link");
+                if (string.IsNullOrEmpty(loc?.Path))
+                    continue;
+
+                var labelText = loc.Line.HasValue ? $"{loc.Path}:{loc.Line.Value}" : loc.Path;
+                var link = UIHelper.CreateLabel(labelText, "tool-call-file-link");
                 link.style.whiteSpace = WhiteSpace.NoWrap;
                 UIHelper.SetPointerCursor(link);
-                var uri = loc.Uri;
+                var path = loc.Path;
+                var line = loc.Line;
                 link.RegisterCallback<ClickEvent>(evt =>
                 {
-                    // Try to open the file in Unity Editor
-                    var asset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(uri);
+                    var asset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(path);
                     if (asset != null)
-                        AssetDatabase.OpenAsset(asset);
+                    {
+                        if (line.HasValue)
+                            AssetDatabase.OpenAsset(asset, (int)line.Value);
+                        else
+                            AssetDatabase.OpenAsset(asset);
+                    }
                     else
-                        EditorUtility.RevealInFinder(uri);
+                    {
+                        EditorUtility.RevealInFinder(path);
+                    }
                 });
                 _filesContainer.Add(link);
             }
@@ -2059,7 +2098,7 @@ namespace DotCraft.Editor.UI
                     btn.AddToClassList("allow");
                 else if (option.Kind == AcpPermissionKind.AllowAlways)
                     btn.AddToClassList("allow-always");
-                else if (option.Kind == AcpPermissionKind.RejectOnce)
+                else if (option.Kind == AcpPermissionKind.RejectOnce || option.Kind == AcpPermissionKind.RejectAlways)
                     btn.AddToClassList("reject");
 
                 var capturedOption = option;

@@ -5,9 +5,6 @@ namespace DotCraft.Editor.Protocol
 {
     #region JSON-RPC 2.0 Base Types
 
-    /// <summary>
-    /// Represents a JSON-RPC 2.0 request.
-    /// </summary>
     public sealed class JsonRpcRequest
     {
         [JsonProperty("jsonrpc")]
@@ -26,9 +23,6 @@ namespace DotCraft.Editor.Protocol
         public bool IsNotification => Id == null || Id.Type == JTokenType.Null || Id.Type == JTokenType.Undefined;
     }
 
-    /// <summary>
-    /// Represents a JSON-RPC 2.0 response.
-    /// </summary>
     public sealed class JsonRpcResponse
     {
         [JsonProperty("jsonrpc")]
@@ -37,16 +31,15 @@ namespace DotCraft.Editor.Protocol
         [JsonProperty("id")]
         public JToken Id { get; set; }
 
-        [JsonProperty("result", NullValueHandling = NullValueHandling.Ignore)]
+        [JsonProperty("result", NullValueHandling = NullValueHandling.Include)]
         public object Result { get; set; }
 
         [JsonProperty("error", NullValueHandling = NullValueHandling.Ignore)]
         public JsonRpcError Error { get; set; }
+
+        public bool ShouldSerializeResult() => Error == null;
     }
 
-    /// <summary>
-    /// Represents a JSON-RPC 2.0 error.
-    /// </summary>
     public sealed class JsonRpcError
     {
         [JsonProperty("code")]
@@ -59,9 +52,6 @@ namespace DotCraft.Editor.Protocol
         public object Data { get; set; }
     }
 
-    /// <summary>
-    /// Represents a JSON-RPC 2.0 notification (no id, no response expected).
-    /// </summary>
     public sealed class JsonRpcNotification
     {
         [JsonProperty("jsonrpc")]

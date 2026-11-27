@@ -781,7 +781,7 @@ namespace DotCraft.Editor.Window
                     SetHasUserRequestInCurrentSession(true);
                 }
 
-                if (IsConfigOptionsUpdate(update.SessionUpdate))
+                if (update.SessionUpdate == AcpUpdateKind.ConfigOptionsUpdate)
                 {
                     PopulateConfigPopups(_client?.ConfigOptions);
                 }
@@ -812,23 +812,7 @@ namespace DotCraft.Editor.Window
 
         private void HandleModeUpdate(AcpSessionUpdate update)
         {
-            string modeText = null;
-            if (update.Content is JToken json)
-            {
-                if (json.Type == JTokenType.Object && json["text"] is JToken textProp)
-                {
-                    modeText = textProp.ToObject<string>();
-                }
-                else if (json.Type == JTokenType.String)
-                {
-                    modeText = json.ToObject<string>();
-                }
-            }
-            else if (update.Content is string text)
-            {
-                modeText = text;
-            }
-
+            var modeText = update.CurrentModeId;
             if (string.IsNullOrEmpty(modeText)) return;
 
             var modeOption = _client?.ConfigOptions?.Find(o => o.Id == "mode");
@@ -1061,12 +1045,6 @@ namespace DotCraft.Editor.Window
                     PopulateConfigPopups(updated ?? _client.ConfigOptions);
                 });
             }
-        }
-
-        private static bool IsConfigOptionsUpdate(string updateKind)
-        {
-            return updateKind == AcpUpdateKind.ConfigOptionsUpdate
-                   || updateKind == AcpUpdateKind.LegacyConfigOptionsUpdate;
         }
 
         private static bool IsModeConfigOption(ConfigOption option)

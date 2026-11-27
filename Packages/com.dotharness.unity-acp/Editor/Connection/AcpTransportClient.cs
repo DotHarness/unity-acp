@@ -210,7 +210,7 @@ namespace DotCraft.Editor.Connection
         {
             if (_writer == null) return;
 
-            var response = new JsonRpcResponse { Id = id, Result = result };
+            var response = new JsonRpcResponse { Id = id, Result = result ?? new JObject() };
             WriteLine(response);
         }
 

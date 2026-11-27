@@ -61,10 +61,9 @@ namespace DotCraft.Editor.Connection
         /// </summary>
         public AgentInfo AgentInfo { get; private set; }
 
-        /// <summary>
-        /// Whether the connected agent supports DotCraft's session delete extension.
-        /// </summary>
-        public bool SupportsSessionDelete => AgentCapabilities?.Meta?.DotCraft?.SessionDelete == true;
+        public bool SupportsSessionList => AgentCapabilities?.SessionCapabilities?.List != null;
+
+        public bool SupportsSessionDelete => AgentCapabilities?.SessionCapabilities?.Delete != null;
 
         /// <summary>
         /// Event raised when a session update is received.
@@ -280,7 +279,7 @@ namespace DotCraft.Editor.Connection
                 {
                     var loadResult = await LoadSessionAsync(sessionId, ct)
                                      ?? throw new InvalidOperationException("Agent returned no loaded session.");
-                    _sessionId = loadResult.SessionId;
+                    _sessionId = sessionId;
                     ConfigOptions = loadResult.ConfigOptions ?? new List<ConfigOption>();
                     return;
                 }
@@ -467,7 +466,7 @@ namespace DotCraft.Editor.Connection
         /// </summary>
         public async Task<List<SessionListEntry>> ListSessionsAsync(CancellationToken ct = default)
         {
-            if (!AgentCapabilities?.ListSessions ?? true) return null;
+            if (!SupportsSessionList) return null;
 
             try
             {
@@ -486,9 +485,6 @@ namespace DotCraft.Editor.Connection
             }
         }
 
-        /// <summary>
-        /// Deletes a session using the DotCraft ACP extension method.
-        /// </summary>
         public async Task<bool> DeleteSessionAsync(string sessionId, CancellationToken ct = default)
         {
             if (!_isConnected || !SupportsSessionDelete || string.IsNullOrWhiteSpace(sessionId))
@@ -497,7 +493,7 @@ namespace DotCraft.Editor.Connection
             try
             {
                 var result = await _transport.SendRequestAsync(
-                    AcpMethods.DotCraftSessionDelete,
+                    AcpMethods.SessionDelete,
                     new SessionDeleteParams { SessionId = sessionId },
                     ct
                 );
@@ -541,10 +537,10 @@ namespace DotCraft.Editor.Connection
                 return await HandleTerminalCreateAsync(@params);
             });
 
-            _transport.RegisterHandler(AcpMethods.TerminalGetOutput, async (paramsJson) =>
+            _transport.RegisterHandler(AcpMethods.TerminalOutput, async (paramsJson) =>
             {
-                var @params = DotCraftJson.ToObject<TerminalGetOutputParams>(paramsJson);
-                return await HandleTerminalGetOutputAsync(@params);
+                var @params = DotCraftJson.ToObject<TerminalOutputParams>(paramsJson);
+                return await HandleTerminalOutputAsync(@params);
             });
 
             _transport.RegisterHandler(AcpMethods.TerminalWaitForExit, async (paramsJson) =>
@@ -574,12 +570,13 @@ namespace DotCraft.Editor.Connection
                 ClientCapabilities = new ClientCapabilities
                 {
                     Fs = FsCapabilities.All,
-                    Terminal = TerminalCapabilities.All
+                    Terminal = true
                 },
                 ClientInfo = new ClientInfo
                 {
-                    Name = "DotCraft-Unity",
-                    Version = "0.1.0"
+                    Name = "unity-acp",
+                    Title = "Unity ACP",
+                    Version = "0.6.3"
                 }
             };
 
@@ -624,7 +621,7 @@ namespace DotCraft.Editor.Connection
                 .ToList();
 
             if (enabled.Count == 0)
-                return null;
+                return new List<AcpMcpServer>();
 
             return enabled.Select(s =>
             {
@@ -635,15 +632,15 @@ namespace DotCraft.Editor.Connection
                     Type = isStdio ? null : s.Transport,
                     Name = s.Name,
                     Command = isStdio ? s.Command : null,
-                    Args = isStdio && s.Arguments is { Count: > 0 } ? s.Arguments : null,
-                    Env = isStdio && s.EnvironmentVariables is { Count: > 0 }
-                        ? s.EnvironmentVariables
+                    Args = isStdio ? (s.Arguments ?? new List<string>()) : null,
+                    Env = isStdio
+                        ? (s.EnvironmentVariables ?? new Dictionary<string, string>())
                             .Select(kv => new AcpEnvVariable { Name = kv.Key, Value = kv.Value })
                             .ToList()
                         : null,
                     Url = !isStdio ? s.Url : null,
-                    Headers = !isStdio && s.Headers is { Count: > 0 }
-                        ? s.Headers
+                    Headers = !isStdio
+                        ? (s.Headers ?? new Dictionary<string, string>())
                             .Select(kv => new AcpHttpHeader { Name = kv.Key, Value = kv.Value })
                             .ToList()
                         : null
@@ -691,13 +688,13 @@ namespace DotCraft.Editor.Connection
             var update = @params?.Update;
             if (update == null) return;
 
-            if (update.SessionUpdate == AcpUpdateKind.AvailableCommandsUpdate && update.Commands != null)
+            if (update.SessionUpdate == AcpUpdateKind.AvailableCommandsUpdate && update.AvailableCommands != null)
             {
-                AvailableCommands = update.Commands;
-                OnAvailableCommandsUpdate?.Invoke(update.Commands);
+                AvailableCommands = update.AvailableCommands;
+                OnAvailableCommandsUpdate?.Invoke(update.AvailableCommands);
             }
 
-            if (IsConfigOptionsUpdate(update.SessionUpdate) && update.ConfigOptions != null)
+            if (update.SessionUpdate == AcpUpdateKind.ConfigOptionsUpdate && update.ConfigOptions != null)
             {
                 ConfigOptions = update.ConfigOptions;
                 OnConfigOptionsUpdate?.Invoke(update.ConfigOptions);
@@ -705,10 +702,6 @@ namespace DotCraft.Editor.Connection
 
             OnSessionUpdate?.Invoke(update);
         }
-
-        private static bool IsConfigOptionsUpdate(string updateKind) =>
-            updateKind == AcpUpdateKind.ConfigOptionsUpdate
-            || updateKind == AcpUpdateKind.LegacyConfigOptionsUpdate;
 
         private void HandleProcessExited()
         {
@@ -746,31 +739,23 @@ namespace DotCraft.Editor.Connection
 
         private async Task<FsReadTextFileResult> HandleReadTextFileAsync(FsReadTextFileParams @params)
         {
-            try
+            var path = @params.Path;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, true, 4096);
+
+            string content;
+            if (@params.Line.HasValue || @params.Limit.HasValue)
             {
-                var path = @params.Path;
-
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
-                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, true, 4096);
-
-                string content;
-
-                if (@params.Offset.HasValue || @params.Limit.HasValue)
-                {
-                    content = await ReadLinesAsync(reader, @params.Offset ?? 1, @params.Limit);
-                }
-                else
-                {
-                    content = await reader.ReadToEndAsync();
-                }
-
-                return new FsReadTextFileResult { Content = content };
+                var startLine = @params.Line.HasValue ? (int)Math.Max(1u, @params.Line.Value) : 1;
+                var limit = @params.Limit.HasValue ? (int?)@params.Limit.Value : null;
+                content = await ReadLinesAsync(reader, startLine, limit);
             }
-            catch (Exception ex)
+            else
             {
-                Debug.LogError($"[DotCraft] Failed to read file: {ex.Message}");
-                return new FsReadTextFileResult { Content = "" };
+                content = await reader.ReadToEndAsync();
             }
+
+            return new FsReadTextFileResult { Content = content };
         }
 
         private async Task<string> ReadLinesAsync(StreamReader reader, int startLine, int? limit)
@@ -800,27 +785,16 @@ namespace DotCraft.Editor.Connection
             return sb.ToString();
         }
 
-        private async Task<FsWriteTextFileResult> HandleWriteTextFileAsync(FsWriteTextFileParams @params)
+        private async Task<JObject> HandleWriteTextFileAsync(FsWriteTextFileParams @params)
         {
-            try
-            {
-                var path = @params.Path;
-                var directory = Path.GetDirectoryName(path);
+            var path = @params.Path;
+            var directory = Path.GetDirectoryName(path);
 
-                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-                {
-                    Directory.CreateDirectory(directory);
-                }
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                Directory.CreateDirectory(directory);
 
-                await File.WriteAllTextAsync(path, @params.Content);
-
-                return new FsWriteTextFileResult { Success = true };
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError($"[DotCraft] Failed to write file: {ex.Message}");
-                return new FsWriteTextFileResult { Success = false };
-            }
+            await File.WriteAllTextAsync(path, @params.Content);
+            return new JObject();
         }
 
         #endregion
@@ -831,33 +805,47 @@ namespace DotCraft.Editor.Connection
 
         private Task<TerminalCreateResult> HandleTerminalCreateAsync(TerminalCreateParams @params)
         {
-            var terminalId = _terminalExecutor.Create(@params.Command, @params.Cwd, @params.Env);
+            var terminalId = _terminalExecutor.Create(
+                @params.Command,
+                @params.Args,
+                @params.Cwd,
+                @params.Env,
+                @params.OutputByteLimit);
             return Task.FromResult(new TerminalCreateResult { TerminalId = terminalId });
         }
 
-        private Task<TerminalGetOutputResult> HandleTerminalGetOutputAsync(TerminalGetOutputParams @params)
+        private Task<TerminalOutputResult> HandleTerminalOutputAsync(TerminalOutputParams @params)
         {
-            var (output, exitCode) = _terminalExecutor.GetOutput(@params.TerminalId);
-            return Task.FromResult(new TerminalGetOutputResult { Output = output, ExitCode = exitCode });
+            var (output, truncated, exitCode) = _terminalExecutor.GetOutput(@params.TerminalId);
+            return Task.FromResult(new TerminalOutputResult
+            {
+                Output = output,
+                Truncated = truncated,
+                ExitStatus = exitCode.HasValue
+                    ? new TerminalExitStatus { ExitCode = exitCode.Value >= 0 ? (uint)exitCode.Value : 0u }
+                    : null
+            });
         }
 
-        private async Task<TerminalGetOutputResult> HandleTerminalWaitForExitAsync(TerminalWaitForExitParams @params)
+        private async Task<TerminalWaitForExitResult> HandleTerminalWaitForExitAsync(TerminalWaitForExitParams @params)
         {
-            var timeout = @params.Timeout.HasValue ? TimeSpan.FromSeconds(@params.Timeout.Value) : (TimeSpan?)null;
-            var (output, exitCode) = await _terminalExecutor.WaitForExitAsync(@params.TerminalId, timeout);
-            return new TerminalGetOutputResult { Output = output, ExitCode = exitCode };
+            var exitCode = await _terminalExecutor.WaitForExitAsync(@params.TerminalId);
+            return new TerminalWaitForExitResult
+            {
+                ExitCode = exitCode.HasValue && exitCode.Value >= 0 ? (uint)exitCode.Value : (uint?)null
+            };
         }
 
-        private Task<object> HandleTerminalKillAsync(TerminalKillParams @params)
+        private Task<JObject> HandleTerminalKillAsync(TerminalKillParams @params)
         {
             _terminalExecutor.Kill(@params.TerminalId);
-            return Task.FromResult<object>(null);
+            return Task.FromResult(new JObject());
         }
 
-        private Task<object> HandleTerminalReleaseAsync(TerminalReleaseParams @params)
+        private Task<JObject> HandleTerminalReleaseAsync(TerminalReleaseParams @params)
         {
             _terminalExecutor.Release(@params.TerminalId);
-            return Task.FromResult<object>(null);
+            return Task.FromResult(new JObject());
         }
 
         #endregion
