@@ -1,6 +1,10 @@
-# Unity ACP
+<div align="center">
+
+![Unity ACP](https://github.com/DotHarness/resources/raw/master/unity-acp/banner.png)
 
 Chat with any [ACP](https://agentclientprotocol.com) agent in the Unity Editor.
+
+</div>
 
 ## Install
 
