@@ -1,0 +1,28 @@
+{
+    "name": "com.dotharness.unity-acp",
+    "version": "0.6.3",
+    "displayName": "Unity ACP",
+    "description": "Chat with any ACP agent in the Unity Editor.",
+    "unity": "2021.3",
+    "documentationUrl": "https://github.com/DotHarness/unity-acp",
+    "licensesUrl": "https://github.com/DotHarness/unity-acp",
+    "keywords": [
+        "ai",
+        "agent",
+        "assistant",
+        "acp"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/DotHarness/unity-acp",
+        "directory": "Packages/com.dotharness.unity-acp"
+    },
+    "author": {
+        "name": "DotHarness",
+        "url": "https://github.com/DotHarness"
+    },
+    "dependencies": {
+        "com.unity.nuget.newtonsoft-json": "3.2.2"
+    },
+    "samples": []
+}
